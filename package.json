@@ -1,0 +1,26 @@
+{
+  "name": "astocktradevolspy-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A股量能盯盘免安装桌面端",
+  "main": "electron/main.cjs",
+  "author": "Xiaochourentou",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win zip --x64",
+    "dist:mac": "electron-builder --mac zip"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.astocktradevolspy.desktop",
+    "productName": "AStockTradeVolSpy",
+    "directories": { "output": "release" },
+    "files": ["electron/**/*", "renderer/**/*", "package.json"],
+    "asar": true,
+    "win": { "target": [{ "target": "zip", "arch": ["x64"] }] },
+    "mac": { "target": [{ "target": "zip", "arch": ["x64", "arm64"] }], "category": "public.app-category.finance" }
+  }
+}

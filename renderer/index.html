@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>A股量能盯盘</title>
+    <style>
+      :root { color-scheme: light; font-family: "Segoe UI", "PingFang SC", sans-serif; }
+      body { margin: 0; background: #f6f4ef; color: #1c1915; }
+      main { max-width: 880px; margin: 0 auto; padding: 24px; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      p { color: #6b645c; font-size: 13px; }
+      .row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+      .card { background: white; border-radius: 12px; padding: 14px 16px; min-width: 160px; box-shadow: 0 0 0 1px #e6e1d8; }
+      .up { color: #d23b3b; } .down { color: #1f8a4c; }
+      button, input { font: inherit; }
+      button { border: 0; background: #1c1915; color: white; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+      input { border: 1px solid #e6e1d8; border-radius: 8px; padding: 8px 10px; width: 280px; }
+      a { color: #1c1915; }
+      .warn { background: #fde8e8; color: #9f1239; border-radius: 10px; padding: 10px 12px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>A股量能盯盘</h1>
+      <p id="asof">正在拉取行情…</p>
+      <div id="warn"></div>
+      <div class="row" id="cards"></div>
+      <h2 style="font-size:16px;margin-top:28px">同花顺 Key</h2>
+      <p>只保存在本机，可随时修改。网页端工程：<a href="https://github.com/Xiaochourentou/AStockTradeVolSpy-web">AStockTradeVolSpy-web</a></p>
+      <form id="keyform">
+        <input id="key" type="password" placeholder="在此粘贴同花顺 Key" autocomplete="off" />
+        <button type="submit">保存</button>
+      </form>
+      <h2 style="font-size:16px;margin-top:28px">客户端下载</h2>
+      <p>免安装压缩包。解压后直接运行，历史快照会写在系统用户目录，不污染程序文件夹。</p>
+      <p>
+        <a id="win" href="https://github.com/Xiaochourentou/AStockTradeVolSpy-desktop/releases/latest">Windows 免安装包</a>
+        ·
+        <a id="mac" href="https://github.com/Xiaochourentou/AStockTradeVolSpy-desktop/releases/latest">macOS 免安装包</a>
+      </p>
+      <h2 style="font-size:16px;margin-top:28px">本地历史</h2>
+      <p>每次刷新追加一条快照。文件在系统用户目录的 history 下，和程序不放在一起。</p>
+      <p>
+        <select id="day" style="border:1px solid #e6e1d8;border-radius:8px;padding:8px 10px;background:white"></select>
+      </p>
+      <div class="row" id="history"></div>
+      <p id="files"></p>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>
