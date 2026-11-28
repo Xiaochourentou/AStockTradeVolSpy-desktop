@@ -18,6 +18,8 @@ jobs:
           - os: macos-latest
             script: npm run dist:mac
     runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
