@@ -26,6 +26,12 @@ declare global {
       readSettings: () => Promise<SavedSettings | null>;
       writeSettings: (data: SavedSettings) => Promise<boolean>;
       httpPost: (url: string, body: unknown) => Promise<unknown>;
+      httpGet: (url: string) => Promise<string>;
+      readMinutes: (day: string) => Promise<Record<string, Array<{ hhmm: string; price: number; volumeDelta: number; amountDelta: number }>>>;
+      writeMinutes: (
+        day: string,
+        data: Record<string, Array<{ hhmm: string; price: number; volumeDelta: number; amountDelta: number }>>,
+      ) => Promise<boolean>;
     };
   }
 }

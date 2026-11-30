@@ -13,4 +13,7 @@ contextBridge.exposeInMainWorld("desk", {
   readSettings: () => ipcRenderer.invoke("read-settings"),
   writeSettings: (data) => ipcRenderer.invoke("write-settings", data),
   httpPost: (url, body) => ipcRenderer.invoke("http-post", String(url || ""), body),
+  httpGet: (url) => ipcRenderer.invoke("http-get", String(url || "")),
+  readMinutes: (day) => ipcRenderer.invoke("read-minutes", day),
+  writeMinutes: (day, data) => ipcRenderer.invoke("write-minutes", day, data),
 });

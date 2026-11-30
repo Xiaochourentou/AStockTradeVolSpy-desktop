@@ -355,7 +355,9 @@ function LocalHistory() {
           恢复默认
         </Button>
       </div>
-      <p className="mt-2 text-xs text-muted">历史快照、同花顺 Key、自选和推送设置都写在这个目录。换目录时会把还没有的文件复制过去。</p>
+      <p className="mt-2 text-xs text-muted">
+        历史快照、分钟量能、同花顺 Key、自选和推送设置都写在这个目录。分钟量能在 minutes 文件夹，按交易日保存。换目录时会把还没有的文件复制过去。
+      </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {days.length ? (
           <select className="rounded-sm bg-paper px-2 py-1" value={day} onChange={(event) => setDay(event.target.value)}>

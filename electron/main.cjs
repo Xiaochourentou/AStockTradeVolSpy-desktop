@@ -52,6 +52,7 @@ function adoptRoot(next) {
     const nextSettings = path.join(resolved, "settings.json");
     if (fs.existsSync(prevSettings) && !fs.existsSync(nextSettings)) fs.copyFileSync(prevSettings, nextSettings);
     copyFiles(path.join(prev, "history"), path.join(resolved, "history"));
+    copyFiles(path.join(prev, "minutes"), path.join(resolved, "minutes"));
   }
   if (resolved === path.resolve(defaultRoot())) {
     try {
@@ -292,6 +293,53 @@ app.whenReady().then(async () => {
     const text = await res.text();
     if (!res.ok) throw new Error(`HTTP ${res.status} ${text.slice(0, 160)}`);
     return JSON.parse(text);
+  });
+  const MARKET_HOSTS = new Set([
+    "qt.gtimg.cn",
+    "proxy.finance.qq.com",
+    "web.ifzq.gtimg.cn",
+    "ifzq.gtimg.cn",
+    "quotes.sina.cn",
+    "finance.sina.com.cn",
+    "d.10jqka.com.cn",
+    "q.10jqka.com.cn",
+  ]);
+  ipcMain.handle("http-get", async (_event, url) => {
+    let target;
+    try {
+      target = new URL(String(url || ""));
+    } catch {
+      throw new Error("地址无效");
+    }
+    if (target.protocol !== "https:" || !MARKET_HOSTS.has(target.hostname)) throw new Error("地址不允许");
+    const res = await fetch(target, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+        Referer: "https://finance.qq.com/",
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const ctype = res.headers.get("content-type") || "";
+    if (/gbk|gb2312|gb18030/i.test(ctype)) return new TextDecoder("gb18030").decode(buf);
+    return buf.toString("utf8");
+  });
+  ipcMain.handle("read-minutes", async (_event, day) => {
+    const name = String(day || "").replace(/[^\d]/g, "");
+    if (!/^\d{8}$/.test(name)) return {};
+    try {
+      return JSON.parse(fs.readFileSync(path.join(readDataRoot(), "minutes", `${name}.json`), "utf8"));
+    } catch {
+      return {};
+    }
+  });
+  ipcMain.handle("write-minutes", async (_event, day, data) => {
+    const name = String(day || "").replace(/[^\d]/g, "");
+    if (!/^\d{8}$/.test(name) || !data || typeof data !== "object") return false;
+    const file = path.join(readDataRoot(), "minutes", `${name}.json`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data));
+    return true;
   });
   await createWindow();
 });

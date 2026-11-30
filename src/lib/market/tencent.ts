@@ -8,6 +8,13 @@ const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
 
 async function fetchText(url: string, timeoutMs = 8000, referer?: string): Promise<string> {
+  if (typeof window !== "undefined" && window.desk?.httpGet) {
+    try {
+      return await window.desk.httpGet(url);
+    } catch {
+      /* fall back to the page request */
+    }
+  }
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -296,6 +303,38 @@ async function fetchJqTime(jqCode: string): Promise<JqTime> {
   return { ymd: String(node.date ?? ""), minutes };
 }
 
+function sessionRich(session: RawSession | null | undefined): number {
+  if (!session) return 0;
+  return session.minutes.filter((minute) => minute.amountDelta > 0 || minute.volumeDelta > 0).length;
+}
+
+type MinuteFile = Record<string, RawMinute[]>;
+
+async function readMinuteFile(ymd: string): Promise<MinuteFile> {
+  if (!/^\d{8}$/.test(ymd) || !window.desk?.readMinutes) return {};
+  try {
+    const data = await window.desk.readMinutes(ymd);
+    return data && typeof data === "object" ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+function savedSession(date: string, rows: RawMinute[] | undefined, prevClose: number): RawSession | null {
+  if (!rows?.length) return null;
+  const minutes = rows.filter((row) => /^\d{4}$/.test(row.hhmm) && row.price >= 0);
+  if (!minutes.length) return null;
+  return { date, prevClose, minutes };
+}
+
+function preferLonger(primary: RawSession, extra: RawSession | null): RawSession {
+  if (!extra) return primary;
+  if (sessionRich(extra) > sessionRich(primary) + 2) {
+    return { ...primary, date: primary.date || extra.date, minutes: extra.minutes };
+  }
+  return primary;
+}
+
 function sessionVol(session: RawSession): number {
   return session.minutes.reduce((s, m) => s + m.volumeDelta, 0);
 }
@@ -348,7 +387,7 @@ function snapOf(code: string, fallback: string, q: Quote | undefined): IndexSnap
 }
 
 async function sinaSessionBefore(symbol: string, tradeDate: string): Promise<RawSession | null> {
-  if (typeof window !== "undefined" || !tradeDate) return null;
+  if (!tradeDate) return null;
   try {
     const bars = await fetchSinaBars(symbol);
     const ymd = [...new Set(bars.map((bar) => bar.ymd))].filter((day) => day < tradeDate).sort().at(-1);
@@ -360,7 +399,6 @@ async function sinaSessionBefore(symbol: string, tradeDate: string): Promise<Raw
 }
 
 async function sinaSession(symbol: string, ymd: string): Promise<RawSession | null> {
-  if (typeof window !== "undefined") return null;
   try {
     const bars = await fetchSinaBars(symbol);
     const session = sessionOf(bars, ymd);
@@ -410,6 +448,31 @@ export async function fetchTape(scope: MarketScope = "overview", fresh = false, 
 
   const tradeDate = whiteToday.date || stamp.ymd;
   const whiteMk = mkMap.get(def.whiteSymbol) ?? emptyMk;
+  const savedMinutes = await readMinuteFile(tradeDate);
+  const toSave: MinuteFile = { ...savedMinutes };
+  let dirtyMinutes = false;
+  const keepLonger = (symbol: string, session: RawSession): RawSession => {
+    const cached = savedSession(tradeDate, savedMinutes[symbol], session.prevClose);
+    const picked = preferLonger(session, cached);
+    const stored = savedSession(tradeDate, toSave[symbol], session.prevClose);
+    if (sessionRich(picked) > sessionRich(stored) + 2) {
+      toSave[symbol] = picked.minutes;
+      dirtyMinutes = true;
+    }
+    return picked;
+  };
+  const mkScaled = (symbol: string, mk: MklineApi, ymd: string, yuanPerVol: number, prevClose: number): RawSession => {
+    const bars = ymd ? parseMkline(symbol, mk, ymd) : emptySession(ymd, prevClose);
+    return fillAmounts(bars, yuanPerVol || 1);
+  };
+  {
+    const ypv = quoteYuanPerVol(whiteQ);
+    const fromMk = mkScaled(def.whiteSymbol, whiteMk, tradeDate, ypv, whiteToday.prevClose);
+    const richer = preferLonger(whiteToday, sessionRich(fromMk) > sessionRich(whiteToday) + 2 ? fromMk : null);
+    const kept = keepLonger(def.whiteSymbol, richer);
+    whiteToday.minutes = kept.minutes;
+    if (!whiteToday.date) whiteToday.date = tradeDate;
+  }
   const yestDate = yestDateOf(def.whiteSymbol, whiteMk, tradeDate);
   const fuyaoTotals = await indexDayTurnover(resolveFuyaoKey(fuyaoKey), def.amount.map((leg) => leg.symbol), yestDate).catch(
     () => new Map<string, number>(),
@@ -422,8 +485,11 @@ export async function fetchTape(scope: MarketScope = "overview", fresh = false, 
 
   for (const leg of def.amount) {
     const q = quotes.get(leg.symbol);
-    const todayRaw = fillAmounts(parseMinuteQuery(leg.symbol, minuteMap.get(leg.symbol) ?? emptyMin), quoteYuanPerVol(q));
+    const ypv = quoteYuanPerVol(q);
+    const queried = fillAmounts(parseMinuteQuery(leg.symbol, minuteMap.get(leg.symbol) ?? emptyMin), ypv);
     const mk = mkMap.get(leg.symbol) ?? emptyMk;
+    const fromMk = mkScaled(leg.symbol, mk, tradeDate, ypv, q?.prevClose ?? 0);
+    const todayRaw = keepLonger(leg.symbol, preferLonger(queried, sessionRich(fromMk) > sessionRich(queried) + 2 ? fromMk : null));
     const yestYmd = yestDateOf(leg.symbol, mk, tradeDate);
     let yestVol = yestYmd ? parseMkline(leg.symbol, mk, yestYmd) : emptySession("", q?.prevClose ?? 0);
     let sinaYest = yestYmd ? await sinaSession(leg.symbol, yestYmd) : null;
@@ -506,6 +572,9 @@ export async function fetchTape(scope: MarketScope = "overview", fresh = false, 
     return prev;
   }
   cache.set(scope, { at: Date.now(), tape });
+  if (dirtyMinutes && window.desk?.writeMinutes) {
+    void window.desk.writeMinutes(tradeDate, toSave).catch(() => undefined);
+  }
   return tape;
 }
 
