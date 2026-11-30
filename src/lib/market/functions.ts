@@ -1,0 +1,26 @@
+import { searchTickers } from "./fuyao";
+import type { MarketScope } from "./scopes";
+import { fetchReplayTape, fetchTape, fetchWatchBoard, listReplayDates } from "./tencent";
+
+export async function getMarketTape(args?: {
+  data?: { scope?: MarketScope; date?: string; fresh?: boolean; fuyaoKey?: string };
+}) {
+  const data = args?.data ?? {};
+  const scope = data.scope ?? "overview";
+  const fresh = data.fresh === true;
+  const key = data.fuyaoKey ?? "";
+  if (data.date) return fetchReplayTape(scope, data.date, fresh, key);
+  return fetchTape(scope, fresh, key);
+}
+
+export function getReplayDates() {
+  return listReplayDates();
+}
+
+export function searchStocks(args: { data: { q: string; fuyaoKey?: string } }) {
+  return searchTickers(args.data.q, (args.data.fuyaoKey ?? "").trim());
+}
+
+export function getWatchBoard(args: { data: { symbols: string[]; fuyaoKey?: string } }) {
+  return fetchWatchBoard(args.data.symbols, (args.data.fuyaoKey ?? "").trim());
+}

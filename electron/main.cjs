@@ -1,12 +1,7 @@
 const { app, BrowserWindow, ipcMain, Notification, shell } = require("electron");
 const fs = require("fs");
+const http = require("http");
 const path = require("path");
-const { loadBoard } = require("./market.cjs");
-
-const DOWNLOADS = {
-  win: "https://github.com/Xiaochourentou/AStockTradeVolSpy-desktop/releases/latest",
-  mac: "https://github.com/Xiaochourentou/AStockTradeVolSpy-desktop/releases/latest",
-};
 
 function historyDir() {
   const dir = path.join(app.getPath("userData"), "history");
@@ -43,54 +38,102 @@ function stampDay() {
     .replace(/-/g, "");
 }
 
-let lastAlert = "";
-
-function saveSnapshot(board) {
+function saveSnapshot(snap) {
+  if (!snap || typeof snap !== "object") return;
   const file = path.join(historyDir(), `${stampDay()}.jsonl`);
-  fs.appendFileSync(file, `${JSON.stringify(board)}\n`);
+  fs.appendFileSync(file, `${JSON.stringify(snap)}\n`);
 }
 
-function maybeNotify(board) {
-  const sh = board.indexes.find((row) => row.symbol === "sh000001");
-  if (!sh || Math.abs(sh.pct) < 1.5) return;
-  const key = `${stampDay()}-${sh.pct > 0 ? "up" : "down"}-${Math.round(sh.pct)}`;
-  if (key === lastAlert) return;
-  lastAlert = key;
-  if (!Notification.isSupported()) return;
-  new Notification({
-    title: `上证 ${sh.pct >= 0 ? "+" : ""}${sh.pct.toFixed(2)}%`,
-    body: `两市成交约 ${board.totalYi.toFixed(0)} 亿，截至 ${board.asOf || "最新"}`,
-  }).show();
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".json": "application/json",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".map": "application/json",
+};
+
+function startStatic() {
+  const root = path.resolve(__dirname, "../dist");
+  const server = http.createServer((req, res) => {
+    let rel = "/index.html";
+    try {
+      rel = decodeURIComponent(new URL(req.url || "/", "http://127.0.0.1").pathname);
+    } catch {
+      rel = "/index.html";
+    }
+    if (rel === "/") rel = "/index.html";
+    const file = path.resolve(root, `.${rel}`);
+    const inside = file === root || file.startsWith(root + path.sep);
+    const send = (target, status = 200) => {
+      fs.readFile(target, (err, data) => {
+        if (err) {
+          res.writeHead(404);
+          res.end("not found");
+          return;
+        }
+        res.writeHead(status, { "Content-Type": MIME[path.extname(target).toLowerCase()] || "application/octet-stream" });
+        res.end(data);
+      });
+    };
+    if (!inside || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      send(path.join(root, "index.html"));
+      return;
+    }
+    send(file);
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolve(`http://127.0.0.1:${addr.port}/`);
+    });
+  });
 }
 
-function createWindow() {
+async function createWindow() {
+  const url = await startStatic();
   const win = new BrowserWindow({
-    width: 920,
-    height: 680,
+    width: 1440,
+    height: 920,
+    minWidth: 960,
+    minHeight: 640,
     title: "A股量能盯盘",
+    backgroundColor: "#f3efe4",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      webSecurity: false,
     },
   });
-  win.loadFile(path.join(__dirname, "../renderer/index.html"));
+  win.webContents.setBackgroundThrottling(false);
+  win.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (/^https?:/i.test(target)) void shell.openExternal(target);
+    return { action: "deny" };
+  });
+  await win.loadURL(url);
 }
 
 app.whenReady().then(() => {
-  ipcMain.handle("quote", async () => {
-    const board = await loadBoard();
-    saveSnapshot(board);
-    maybeNotify(board);
-    return board;
+  ipcMain.handle("notify", async (_event, title, body) => {
+    if (!Notification.isSupported()) return false;
+    new Notification({ title: String(title).slice(0, 80), body: String(body).slice(0, 240) }).show();
+    return true;
+  });
+  ipcMain.handle("save-snapshot", async (_event, snap) => {
+    saveSnapshot(snap);
+    return true;
   });
   ipcMain.handle("history", async () => {
-    const dir = historyDir();
     return fs
-      .readdirSync(dir)
+      .readdirSync(historyDir())
       .filter((name) => name.endsWith(".jsonl"))
       .sort()
-      .slice(-20)
+      .slice(-40)
       .map((name) => name.replace(/\.jsonl$/, ""));
   });
   ipcMain.handle("read-history", async (_event, day) => {
@@ -102,7 +145,7 @@ app.whenReady().then(() => {
       .readFileSync(file, "utf8")
       .trim()
       .split("\n")
-      .slice(-8)
+      .slice(-12)
       .map((line) => {
         try {
           return JSON.parse(line);
@@ -114,13 +157,13 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("read-key", async () => readConfig().fuyaoKey || "");
   ipcMain.handle("save-key", async (_event, key) => writeConfig({ fuyaoKey: String(key || "").trim() }).fuyaoKey);
-  ipcMain.handle("downloads", async () => DOWNLOADS);
-  ipcMain.handle("open-download", async () => {
-    await shell.openExternal(DOWNLOADS.win);
-  });
-  createWindow();
+  await createWindow();
 });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
+});
+
+app.on("activate", () => {
+  if (BrowserWindow.getAllWindows().length === 0) void createWindow();
 });
