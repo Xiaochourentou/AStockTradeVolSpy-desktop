@@ -12,4 +12,5 @@ contextBridge.exposeInMainWorld("desk", {
   resetDataDir: () => ipcRenderer.invoke("reset-data-dir"),
   readSettings: () => ipcRenderer.invoke("read-settings"),
   writeSettings: (data) => ipcRenderer.invoke("write-settings", data),
+  httpPost: (url, body) => ipcRenderer.invoke("http-post", String(url || ""), body),
 });

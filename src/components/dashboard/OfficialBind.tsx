@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Check, QrCode } from "lucide-react";
+import QRCode from "qrcode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { pollQqBind, startQqBind } from "@/lib/push/functions";
 import { useSettings } from "@/lib/store";
 
 function qrSrc(data: string) {
-  return `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(data)}`;
+  return data;
 }
 
 export function OfficialBind({ active }: { active: boolean }) {
@@ -77,7 +78,7 @@ export function OfficialBind({ active }: { active: boolean }) {
         return;
       }
       setQqTask(res.taskId);
-      setQqQr(res.qrUrl);
+      setQqQr(await QRCode.toDataURL(res.qrUrl, { margin: 1, width: 220 }));
       setQqHint("请用手机 QQ 扫码，确认绑定官方机器人");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "生成二维码失败";

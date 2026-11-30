@@ -131,12 +131,37 @@ const MIME = {
   ".map": "application/json",
 };
 
+const WECHAT_QR =
+  "https://wxpusher.zjiecode.com/api/qrcode/RwjGLMOPTYp35zSYQr0HxbCPrV9eU0wKVBXU1D5VVtya0cQXEJWPjqBdW3gKLifS.jpg";
+
 function startStatic() {
   const root = path.resolve(__dirname, "../dist");
   const server = http.createServer((req, res) => {
+    const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
+    if (requestUrl.pathname === "/api/bind/wechat-qr") {
+      fetch(WECHAT_QR)
+        .then(async (upstream) => {
+          if (!upstream.ok) {
+            res.writeHead(502);
+            res.end("qr unavailable");
+            return;
+          }
+          const buf = Buffer.from(await upstream.arrayBuffer());
+          res.writeHead(200, {
+            "Content-Type": upstream.headers.get("content-type") || "image/jpeg",
+            "Cache-Control": "no-store",
+          });
+          res.end(buf);
+        })
+        .catch(() => {
+          res.writeHead(502);
+          res.end("qr unavailable");
+        });
+      return;
+    }
     let rel = "/index.html";
     try {
-      rel = decodeURIComponent(new URL(req.url || "/", "http://127.0.0.1").pathname);
+      rel = decodeURIComponent(requestUrl.pathname);
     } catch {
       rel = "/index.html";
     }
@@ -255,6 +280,19 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle("read-key", async () => readConfig().fuyaoKey || "");
   ipcMain.handle("save-key", async (_event, key) => writeConfig({ fuyaoKey: String(key || "").trim() }).fuyaoKey);
+  ipcMain.handle("http-post", async (_event, url, body) => {
+    const target = String(url || "");
+    const allowed = ["https://q.qq.com/", "https://bots.qq.com/", "https://api.sgroup.qq.com/", "https://api.bot.qq.com/", "https://wxpusher.zjiecode.com/"];
+    if (!allowed.some((prefix) => target.startsWith(prefix))) throw new Error("地址不允许");
+    const res = await fetch(target, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${text.slice(0, 160)}`);
+    return JSON.parse(text);
+  });
   await createWindow();
 });
 

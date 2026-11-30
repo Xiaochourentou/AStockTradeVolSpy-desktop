@@ -42,6 +42,9 @@ async function decryptSecret(encB64: string, keyB64: string): Promise<string> {
 }
 
 async function postJson<T>(url: string, body: unknown, timeoutMs = 10000): Promise<T> {
+  if (window.desk?.httpPost) {
+    return (await window.desk.httpPost(url, body)) as T;
+  }
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {

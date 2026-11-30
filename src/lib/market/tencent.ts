@@ -1,4 +1,4 @@
-import { assembleTape, buildMinutes, indexVwap, snapFromQuote, type RawMinute, type RawSession } from "./compute";
+import { assembleTape, buildMinutes, indexVwap, lastTradedIndex, snapFromQuote, type RawMinute, type RawSession } from "./compute";
 import { indexDayTurnover, resolveFuyaoKey, stockDayTurnover } from "./fuyao";
 import { hhmmToLabel, sessionStatus, shanghaiStamp } from "./shanghai";
 import { MARKET_DEFS, type MarketScope } from "./scopes";
@@ -99,24 +99,35 @@ function parseMinuteQuery(symbol: string, payload: MinuteApi): RawSession {
   const node = payload.data?.[symbol];
   const rows = node?.data?.data ?? [];
   const date = String(node?.data?.date ?? "");
-  const minutes: RawMinute[] = [];
-  let prevVol = 0;
-  let prevAmt = 0;
+  const raws: Array<{ hhmm: string; price: number; vol: number; amt: number; hasAmt: boolean }> = [];
   for (const row of rows) {
     const parts = row.trim().split(/\s+/);
     if (parts.length < 3) continue;
-    const hhmm = parts[0].padStart(4, "0");
-    const price = Number(parts[1]) || 0;
-    const volCum = Number(parts[2]) || 0;
-    const amtCum = parts.length >= 4 ? Number(parts[3]) || 0 : 0;
-    minutes.push({
-      hhmm,
-      price,
-      volumeDelta: Math.max(0, volCum - prevVol),
-      amountDelta: parts.length >= 4 ? Math.max(0, amtCum - prevAmt) : 0,
+    raws.push({
+      hhmm: parts[0].padStart(4, "0"),
+      price: Number(parts[1]) || 0,
+      vol: Number(parts[2]) || 0,
+      amt: parts.length >= 4 ? Number(parts[3]) || 0 : 0,
+      hasAmt: parts.length >= 4,
     });
-    prevVol = volCum;
-    if (parts.length >= 4) prevAmt = amtCum;
+  }
+  const rising = (pick: (row: (typeof raws)[number]) => number) => {
+    let ok = 0;
+    for (let i = 1; i < raws.length; i += 1) if (pick(raws[i]) + 1e-6 >= pick(raws[i - 1])) ok += 1;
+    return raws.length < 2 ? 1 : ok / (raws.length - 1);
+  };
+  const cumulative = raws.length < 2 || (rising((row) => row.vol) >= 0.8 && rising((row) => row.amt) >= 0.8);
+  const minutes: RawMinute[] = [];
+  let prevVol = 0;
+  let prevAmt = 0;
+  for (const row of raws) {
+    const volumeDelta = cumulative ? Math.max(0, row.vol - prevVol) : Math.max(0, row.vol);
+    const amountDelta = cumulative ? (row.hasAmt ? Math.max(0, row.amt - prevAmt) : 0) : Math.max(0, row.amt);
+    minutes.push({ hhmm: row.hhmm, price: row.price, volumeDelta, amountDelta });
+    if (cumulative) {
+      prevVol = row.vol;
+      if (row.hasAmt) prevAmt = row.amt;
+    }
   }
   return { date, prevClose: 0, minutes };
 }
@@ -198,21 +209,29 @@ async function fetchQuotes(): Promise<Map<string, Quote>> {
 }
 
 async function fetchMinute(symbol: string): Promise<MinuteApi> {
+  const stamp = Date.now();
   const urls = [
-    `https://proxy.finance.qq.com/ifzqgtimg/appstock/app/minute/query?code=${symbol}`,
-    `https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${symbol}`,
+    `https://proxy.finance.qq.com/ifzqgtimg/appstock/app/minute/query?code=${symbol}&_=${stamp}`,
+    `https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${symbol}&_=${stamp}`,
   ];
+  let best: MinuteApi | null = null;
+  let bestLen = 0;
   let lastErr: unknown;
   for (const url of urls) {
     try {
       const payload = await fetchJson<MinuteApi>(url);
       const rows = payload.data?.[symbol]?.data?.data;
-      if (rows && rows.length > 0) return payload;
-      lastErr = new Error("分时为空");
+      const len = rows?.length ?? 0;
+      if (len > bestLen) {
+        best = payload;
+        bestLen = len;
+      }
+      if (!len) lastErr = new Error("分时为空");
     } catch (err) {
       lastErr = err;
     }
   }
+  if (best && bestLen > 0) return best;
   throw lastErr instanceof Error ? lastErr : new Error("分时获取失败");
 }
 
@@ -477,7 +496,16 @@ export async function fetchTape(scope: MarketScope = "overview", fresh = false, 
     breadth: parseBreadth(minuteMap.get("sh000001") ?? emptyMin, "sh000001"),
   });
 
-  if (yestFromSina > 0) cache.set(scope, { at: Date.now(), tape });
+  const prev = cache.get(scope)?.tape;
+  if (
+    prev &&
+    !prev.replay &&
+    prev.tradeDate === tape.tradeDate &&
+    lastTradedIndex(tape.minutes) + 2 < lastTradedIndex(prev.minutes)
+  ) {
+    return prev;
+  }
+  cache.set(scope, { at: Date.now(), tape });
   return tape;
 }
 

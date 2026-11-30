@@ -25,6 +25,7 @@ declare global {
       resetDataDir: () => Promise<DataDirResult>;
       readSettings: () => Promise<SavedSettings | null>;
       writeSettings: (data: SavedSettings) => Promise<boolean>;
+      httpPost: (url: string, body: unknown) => Promise<unknown>;
     };
   }
 }
