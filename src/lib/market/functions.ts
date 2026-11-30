@@ -1,6 +1,6 @@
 import { searchTickers } from "./fuyao";
 import type { MarketScope } from "./scopes";
-import { fetchReplayTape, fetchTape, fetchWatchBoard, listReplayDates } from "./tencent";
+import { fetchReplayTape, fetchStockTape, fetchTape, fetchWatchBoard, listReplayDates } from "./tencent";
 
 export async function getMarketTape(args?: {
   data?: { scope?: MarketScope; date?: string; fresh?: boolean; fuyaoKey?: string };
@@ -23,4 +23,8 @@ export function searchStocks(args: { data: { q: string; fuyaoKey?: string } }) {
 
 export function getWatchBoard(args: { data: { symbols: string[]; fuyaoKey?: string } }) {
   return fetchWatchBoard(args.data.symbols, (args.data.fuyaoKey ?? "").trim());
+}
+
+export function getStockTape(args: { data: { symbol: string; name?: string; fresh?: boolean; fuyaoKey?: string } }) {
+  return fetchStockTape(args.data.symbol, args.data.name ?? "", args.data.fresh === true, (args.data.fuyaoKey ?? "").trim());
 }
