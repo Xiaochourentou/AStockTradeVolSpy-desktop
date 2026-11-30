@@ -11,7 +11,7 @@ A股量能盯盘的 Windows / macOS 免安装桌面端。界面和网页端同�
 
 Windows 解压后运行 `AStockTradeVolSpy.exe`。macOS 解压后打开 `AStockTradeVolSpy.app`。未签名时在系统设置里允许一次。
 
-同花顺 Key、推送令牌和历史快照只写在本机用户目录，不会进仓库。历史文件在 `history/YYYYMMDD.jsonl`。Windows 一般在 `%APPDATA%/astocktradevolspy-desktop/history`，macOS 在 `~/Library/Application Support/astocktradevolspy-desktop/history`。
+同花顺 Key、推送设置、自选股和历史快照写在本机数据目录，不会进仓库。默认在系统用户目录，页面底部可以改到其他文件夹。历史文件在该目录的 `history/YYYYMMDD.jsonl`。Windows 默认一般是 `%APPDATA%/astocktradevolspy-desktop`，macOS 默认是 `~/Library/Application Support/astocktradevolspy-desktop`。
 
 ## 从源码运行
 

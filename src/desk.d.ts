@@ -1,5 +1,16 @@
 export {};
 
+type SavedSettings = {
+  push?: object;
+  rules?: object;
+  dataSource?: { fuyaoKey?: string };
+  watchlist?: unknown[];
+  fired?: object;
+  inbox?: unknown[];
+};
+
+type DataDirResult = { dir: string; settings: SavedSettings | null };
+
 declare global {
   interface Window {
     desk?: {
@@ -9,6 +20,11 @@ declare global {
       readHistory: (day: string) => Promise<Array<Record<string, unknown>>>;
       saveKey: (key: string) => Promise<string>;
       readKey: () => Promise<string>;
+      dataDir: () => Promise<string>;
+      chooseDataDir: () => Promise<DataDirResult>;
+      resetDataDir: () => Promise<DataDirResult>;
+      readSettings: () => Promise<SavedSettings | null>;
+      writeSettings: (data: SavedSettings) => Promise<boolean>;
     };
   }
 }

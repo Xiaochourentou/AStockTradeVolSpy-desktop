@@ -12,6 +12,7 @@ import { WatchList } from "@/components/dashboard/WatchList";
 import { isTradingHours, refetchMs, shanghaiStamp } from "@/lib/market/shanghai";
 import { MARKET_SCOPES, isMarketScope, type MarketScope } from "@/lib/market/scopes";
 import type { Tape } from "@/lib/market/types";
+import { applySavedSettings } from "@/lib/local-settings";
 import { useSettings } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -302,19 +303,41 @@ function LocalHistory() {
   const [days, setDays] = useState<string[]>([]);
   const [day, setDay] = useState("");
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
+  const [dir, setDir] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function reload(nextDay = day) {
+    const list = (await window.desk?.history()) ?? [];
+    const ordered = [...list].reverse();
+    setDays(ordered);
+    const picked = ordered.includes(nextDay) ? nextDay : (ordered[0] ?? "");
+    setDay(picked);
+    setRows(picked ? ((await window.desk?.readHistory(picked)) ?? []) : []);
+  }
 
   useEffect(() => {
-    void window.desk?.history().then((list) => {
-      const next = [...list].reverse();
-      setDays(next);
-      if (next[0]) setDay(next[0]);
-    });
+    void window.desk?.dataDir?.().then(setDir);
+    void reload("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!day) return;
     void window.desk?.readHistory(day).then((list) => setRows(list));
   }, [day]);
+
+  async function changeDir(reset = false) {
+    setBusy(true);
+    try {
+      const result = reset ? await window.desk?.resetDataDir?.() : await window.desk?.chooseDataDir?.();
+      if (!result) return;
+      setDir(result.dir);
+      if (result.settings) applySavedSettings(result.settings);
+      await reload("");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!window.desk) return null;
   const last = rows[rows.length - 1];
@@ -323,14 +346,19 @@ function LocalHistory() {
   return (
     <section className="rounded-lg bg-surface px-4 py-3 text-sm shadow-[var(--shadow-border)]">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="font-medium">本机快照</span>
-        <span className="text-ink-soft">行情刷新后按交易日写在系统用户目录，不进安装包。</span>
+        <span className="font-medium">本机数据</span>
+        <span className="min-w-0 flex-1 break-all text-ink-soft">{dir || "正在读取目录…"}</span>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void changeDir(false)}>
+          更改目录
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void changeDir(true)}>
+          恢复默认
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-muted">历史快照、同花顺 Key、自选和推送设置都写在这个目录。换目录时会把还没有的文件复制过去。</p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
         {days.length ? (
-          <select
-            className="rounded-sm bg-paper px-2 py-1"
-            value={day}
-            onChange={(event) => setDay(event.target.value)}
-          >
+          <select className="rounded-sm bg-paper px-2 py-1" value={day} onChange={(event) => setDay(event.target.value)}>
             {days.map((item) => (
               <option key={item} value={item}>
                 {item.slice(0, 4)}-{item.slice(4, 6)}-{item.slice(6)}
@@ -338,7 +366,7 @@ function LocalHistory() {
             ))}
           </select>
         ) : (
-          <span className="text-muted">还没有记录</span>
+          <span className="text-muted">还没有快照</span>
         )}
       </div>
       {indexes.length ? (

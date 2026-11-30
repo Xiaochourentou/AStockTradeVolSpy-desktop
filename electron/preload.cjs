@@ -7,4 +7,9 @@ contextBridge.exposeInMainWorld("desk", {
   readHistory: (day) => ipcRenderer.invoke("read-history", day),
   saveKey: (key) => ipcRenderer.invoke("save-key", key),
   readKey: () => ipcRenderer.invoke("read-key"),
+  dataDir: () => ipcRenderer.invoke("data-dir"),
+  chooseDataDir: () => ipcRenderer.invoke("choose-data-dir"),
+  resetDataDir: () => ipcRenderer.invoke("reset-data-dir"),
+  readSettings: () => ipcRenderer.invoke("read-settings"),
+  writeSettings: (data) => ipcRenderer.invoke("write-settings", data),
 });
