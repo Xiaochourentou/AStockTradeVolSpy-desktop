@@ -18,7 +18,7 @@ type Row = {
   gapPct: number | null;
 };
 
-export function WatchList() {
+export function WatchList({ viewDate = null }: { viewDate?: string | null }) {
   const watchlist = useSettings((s) => s.watchlist);
   const fuyaoKey = useSettings((s) => s.dataSource.fuyaoKey);
   const setFuyaoKey = useSettings((s) => s.setFuyaoKey);
@@ -110,9 +110,12 @@ export function WatchList() {
       void Promise.all(
         watchlist.map(async (item) => {
           try {
-            const tape = await getStockTape({ data: { symbol: item.symbol, name: item.name, fuyaoKey } });
+            const tape = await getStockTape({
+              data: { symbol: item.symbol, name: item.name, fuyaoKey, date: viewDate ?? undefined },
+            });
             return [item.symbol, tape] as const;
-          } catch {
+          } catch (err) {
+            if (!cancel) setError(err instanceof Error ? err.message : "个股分时失败");
             return null;
           }
         }),
@@ -127,7 +130,9 @@ export function WatchList() {
             }
           }
           for (const item of watchlist) {
-            if (!next[item.symbol] && prev[item.symbol]) next[item.symbol] = prev[item.symbol];
+            const old = prev[item.symbol];
+            const sameDay = viewDate ? old?.tradeDate === viewDate : old?.replay !== true;
+            if (!next[item.symbol] && old && sameDay) next[item.symbol] = old;
           }
           return next;
         });
@@ -139,7 +144,7 @@ export function WatchList() {
       cancel = true;
       window.clearInterval(timer);
     };
-  }, [watchlist, fuyaoKey]);
+  }, [watchlist, fuyaoKey, viewDate]);
 
   useTapeAlerts(Object.values(tapes));
 

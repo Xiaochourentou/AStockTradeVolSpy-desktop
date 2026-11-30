@@ -16,4 +16,7 @@ contextBridge.exposeInMainWorld("desk", {
   httpGet: (url) => ipcRenderer.invoke("http-get", String(url || "")),
   readMinutes: (day) => ipcRenderer.invoke("read-minutes", day),
   writeMinutes: (day, data) => ipcRenderer.invoke("write-minutes", day, data),
+  listMinuteDays: () => ipcRenderer.invoke("list-minute-days"),
+  readTradingDays: () => ipcRenderer.invoke("read-trading-days"),
+  writeTradingDays: (days) => ipcRenderer.invoke("write-trading-days", days),
 });

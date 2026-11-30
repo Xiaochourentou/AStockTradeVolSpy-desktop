@@ -335,6 +335,31 @@ function preferLonger(primary: RawSession, extra: RawSession | null): RawSession
   return primary;
 }
 
+const minuteWrites = new Map<string, Promise<void>>();
+
+async function persistSessions(ymd: string, incoming: Record<string, RawMinute[]>) {
+  if (!/^\d{8}$/.test(ymd) || !window.desk?.writeMinutes) return;
+  const previous = minuteWrites.get(ymd) ?? Promise.resolve();
+  const job = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const saved = await readMinuteFile(ymd);
+      let dirty = false;
+      for (const [symbol, minutes] of Object.entries(incoming)) {
+        if (!minutes?.length) continue;
+        const next = sessionRich({ date: ymd, prevClose: 0, minutes });
+        const prev = sessionRich(savedSession(ymd, saved[symbol], 0));
+        if (next > prev + 2) {
+          saved[symbol] = minutes;
+          dirty = true;
+        }
+      }
+      if (dirty) await window.desk?.writeMinutes(ymd, saved);
+    });
+  minuteWrites.set(ymd, job);
+  await job;
+}
+
 function sessionVol(session: RawSession): number {
   return session.minutes.reduce((s, m) => s + m.volumeDelta, 0);
 }
@@ -515,6 +540,7 @@ export async function fetchTape(scope: MarketScope = "overview", fresh = false, 
     if (sinaYest) yestFromSina += 1;
     todayLegs.push(todayRaw);
     yestLegs.push(yest);
+    if (yestYmd && yest.minutes.length) void persistSessions(yestYmd, { [leg.symbol]: yest.minutes });
   }
 
   const yellowToday: RawSession =
@@ -623,12 +649,40 @@ async function fetchSinaBars(symbol: string): Promise<SinaBar[]> {
   }
   if (!bars.length) throw new Error("历史分时为空");
   sinaCache.set(symbol, { at: Date.now(), bars });
+  const today = shanghaiStamp().ymd;
+  const byDay = new Map<string, RawMinute[]>();
+  for (const bar of bars) {
+    if (!bar.ymd || bar.ymd >= today) continue;
+    const list = byDay.get(bar.ymd) ?? [];
+    list.push({ hhmm: bar.hhmm, price: bar.close, volumeDelta: bar.volume, amountDelta: bar.amount });
+    byDay.set(bar.ymd, list);
+  }
+  for (const [ymd, minutes] of byDay) void persistSessions(ymd, { [symbol]: minutes });
   return bars;
 }
 
 export async function listReplayDates(): Promise<string[]> {
-  const bars = await fetchSinaBars("sh000001");
-  return [...new Set(bars.map((b) => b.ymd))].sort();
+  let remote: string[] = [];
+  try {
+    const text = await fetchText(
+      "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000001,day,,,640,qfq",
+      12000,
+      "https://finance.qq.com/",
+    );
+    const payload = JSON.parse(text) as { data?: Record<string, { day?: string[][]; qfqday?: string[][] }> };
+    const node = payload.data?.sh000001;
+    const rows = node?.qfqday?.length ? node.qfqday : node?.day ?? [];
+    remote = rows
+      .map((row) => String(row[0] ?? "").replace(/-/g, ""))
+      .filter((day) => /^\d{8}$/.test(day));
+  } catch {
+    remote = [];
+  }
+  const local = window.desk?.listMinuteDays ? await window.desk.listMinuteDays().catch(() => [] as string[]) : [];
+  const saved = window.desk?.readTradingDays ? await window.desk.readTradingDays().catch(() => [] as string[]) : [];
+  const days = [...new Set([...remote, ...local, ...saved])].filter((day) => /^\d{8}$/.test(day)).sort();
+  if (remote.length && window.desk?.writeTradingDays) void window.desk.writeTradingDays(days);
+  return days;
 }
 
 function barsOn(bars: SinaBar[], ymd: string): SinaBar[] {
@@ -699,10 +753,32 @@ export async function fetchReplayTape(scope: MarketScope, ymd: string, fresh = f
   );
   const whiteBars = book.get(def.whiteSymbol) ?? [];
   const days = [...new Set(whiteBars.map((bar) => bar.ymd))].sort();
-  if (!days.includes(ymd)) throw new Error("这一天没有分钟行情，只能回看最近约 5 个交易日");
-  const prev = [...days].reverse().find((day) => day < ymd) ?? "";
-  const white = sessionOf(whiteBars, ymd);
-  if (!white.minutes.length) throw new Error("该日分时为空");
+  const diskDays = window.desk?.listMinuteDays ? await window.desk.listMinuteDays().catch(() => [] as string[]) : [];
+  const diskCache = new Map<string, MinuteFile>();
+  const fileFor = async (day: string) => {
+    const hit = diskCache.get(day);
+    if (hit) return hit;
+    const file = await readMinuteFile(day);
+    diskCache.set(day, file);
+    return file;
+  };
+  const daySession = async (symbol: string, day: string): Promise<RawSession | null> => {
+    const rows = book.get(symbol) ?? [];
+    const fromSina = rows.some((bar) => bar.ymd === day) ? sessionOf(rows, day) : null;
+    if (fromSina && fromSina.minutes.length >= 30) return fromSina;
+    const fromDisk = savedSession(day, (await fileFor(day))[symbol], fromSina?.prevClose ?? 0);
+    if (fromDisk && sessionRich(fromDisk) >= 30) return fromDisk;
+    return fromSina && fromSina.minutes.length ? fromSina : null;
+  };
+  const prev =
+    [...days].reverse().find((day) => day < ymd) ??
+    [...diskDays].reverse().find((day) => day < ymd) ??
+    "";
+  const white = await daySession(def.whiteSymbol, ymd);
+  if (!white?.minutes.length) {
+    throw new Error("这一天还没有分钟量能。最近约 5 个交易日可以补下来，更早的要在当天打开过才会留在本地");
+  }
+  void persistSessions(ymd, { [def.whiteSymbol]: white.minutes });
   const amountSymbols = def.amount.map((leg) => leg.symbol);
   const key = resolveFuyaoKey(fuyaoKey);
   const [fuyaoToday, fuyaoYest] = await Promise.all([
@@ -714,12 +790,17 @@ export async function fetchReplayTape(scope: MarketScope, ymd: string, fresh = f
   const todayLegs: RawSession[] = [];
   const yestLegs: RawSession[] = [];
   for (const leg of def.amount) {
-    const rows = book.get(leg.symbol) ?? [];
     const daily = leg.jqDaily ? (dailyMap.get(leg.jqDaily) ?? []) : [];
-    const yest = prev ? sessionOf(rows, prev) : emptySession("", 0);
+    const yestRaw = prev ? await daySession(leg.symbol, prev) : null;
+    const todayRaw = (await daySession(leg.symbol, ymd)) ?? emptySession(ymd, 0);
+    const yest = yestRaw ?? emptySession("", 0);
     if (yest.minutes.length < 200) yestComplete = false;
-    todayLegs.push(alignAmount(sessionOf(rows, ymd), fuyaoToday.get(leg.symbol) || daily.find((bar) => bar.ymd === ymd)?.amount));
-    yestLegs.push(alignAmount(yest, fuyaoYest.get(leg.symbol) || daily.find((bar) => bar.ymd === prev)?.amount));
+    const todayAligned = alignAmount(todayRaw, fuyaoToday.get(leg.symbol) || daily.find((bar) => bar.ymd === ymd)?.amount);
+    const yestAligned = alignAmount(yest, fuyaoYest.get(leg.symbol) || daily.find((bar) => bar.ymd === prev)?.amount);
+    todayLegs.push(todayAligned);
+    yestLegs.push(yestAligned);
+    void persistSessions(ymd, { [leg.symbol]: todayAligned.minutes });
+    if (prev && yestAligned.minutes.length) void persistSessions(prev, { [leg.symbol]: yestAligned.minutes });
   }
 
   const indices = {} as Tape["indices"];
@@ -846,12 +927,14 @@ function tradedCount(session: RawSession): number {
   return session.minutes.filter((minute) => minute.amountDelta > 0 || minute.volumeDelta > 0).length;
 }
 
-export async function fetchStockTape(symbol: string, name = "", fresh = false, fuyaoKey = ""): Promise<Tape> {
+export async function fetchStockTape(symbol: string, name = "", fresh = false, fuyaoKey = "", ymd = ""): Promise<Tape> {
   const sym = symbol.toLowerCase();
+  const stamp = shanghaiStamp();
+  const want = /^\d{8}$/.test(ymd) && ymd !== stamp.ymd ? ymd : "";
+  if (want) return fetchStockReplay(sym, name, want, fresh, fuyaoKey);
   const cached = cache.get(`stock:${sym}`);
   if (!fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.tape;
 
-  const stamp = shanghaiStamp();
   const { status } = sessionStatus();
   const [quotes, minutePayload, mk] = await Promise.all([
     fetchQuoteMap([sym]),
@@ -925,6 +1008,74 @@ export async function fetchStockTape(symbol: string, name = "", fresh = false, f
     breadth: null,
   });
   cache.set(`stock:${sym}`, { at: Date.now(), tape });
+  void persistSessions(tradeDate, { [sym]: today.minutes });
+  if (yestYmd && yest.minutes.length) void persistSessions(yestYmd, { [sym]: yest.minutes });
+  return tape;
+}
+
+async function fetchStockReplay(symbol: string, name: string, ymd: string, fresh: boolean, fuyaoKey: string): Promise<Tape> {
+  const cacheKey = `stock:${symbol}:${ymd}`;
+  if (!fresh) {
+    const hit = cache.get(cacheKey);
+    if (hit && Date.now() - hit.at < REPLAY_CACHE_MS) return hit.tape;
+  }
+  const bars = await fetchSinaBars(symbol).catch(() => [] as SinaBar[]);
+  const fromSina = bars.some((bar) => bar.ymd === ymd) ? sessionOf(bars, ymd) : null;
+  const fromDisk = savedSession(ymd, (await readMinuteFile(ymd))[symbol], fromSina?.prevClose ?? 0);
+  const today =
+    fromDisk && sessionRich(fromDisk) > sessionRich(fromSina) + 2
+      ? fromDisk
+      : fromSina && fromSina.minutes.length
+        ? fromSina
+        : fromDisk;
+  if (!today?.minutes.length) {
+    throw new Error("这一天还没有该股的分钟量能。最近约 5 个交易日可以补下来，更早的要在当天打开过才会留在本地");
+  }
+  const days = [...new Set(bars.map((bar) => bar.ymd))].sort();
+  const diskDays = window.desk?.listMinuteDays ? await window.desk.listMinuteDays().catch(() => [] as string[]) : [];
+  const prev = [...days].reverse().find((day) => day < ymd) ?? [...diskDays].reverse().find((day) => day < ymd) ?? "";
+  let yest = prev && bars.some((bar) => bar.ymd === prev) ? sessionOf(bars, prev) : null;
+  if (prev && (!yest || yest.minutes.length < 30)) {
+    const stored = savedSession(prev, (await readMinuteFile(prev))[symbol], yest?.prevClose ?? 0);
+    if (stored && sessionRich(stored) > sessionRich(yest)) yest = stored;
+  }
+  const official = prev ? await stockDayTurnover(resolveFuyaoKey(fuyaoKey), symbol, prev).catch(() => 0) : 0;
+  const todayOfficial = await stockDayTurnover(resolveFuyaoKey(fuyaoKey), symbol, ymd).catch(() => 0);
+  const todayAligned = alignAmount(today, todayOfficial || undefined);
+  const yestAligned = yest ? alignAmount(yest, official || undefined) : emptySession(prev, today.prevClose);
+  void persistSessions(ymd, { [symbol]: todayAligned.minutes });
+  if (prev && yestAligned.minutes.length) void persistSessions(prev, { [symbol]: yestAligned.minutes });
+  const last = todayAligned.minutes[todayAligned.minutes.length - 1];
+  const price = last?.price || 0;
+  const prevClose = todayAligned.prevClose || price;
+  const amount = todayAligned.minutes.reduce((sum, minute) => sum + minute.amountDelta, 0);
+  const snap = snapFromQuote(symbol.slice(2), name || symbol, price, prevClose, todayAligned.minutes[0]?.price || price, price, price, amount / 1e8, 0);
+  const blank = snapFromQuote("", "", 0, 0, 0, 0, 0, 0, 0);
+  const tape = assembleTape({
+    asOf: `${formatReplayStamp(ymd)} ${hhmmToLabel(last?.hhmm ?? "1500")}:00`,
+    asOfLabel: hhmmToLabel(last?.hhmm ?? "1500"),
+    tradeDate: ymd,
+    prevTradeDate: prev,
+    marketStatus: "closed",
+    source: yestAligned.minutes.length > 30 ? "live" : "partial",
+    replay: true,
+    market: "overview",
+    subject: "stock",
+    symbol,
+    profile: "stock",
+    marketLabel: name || symbol,
+    boardTitle: `${name || symbol} 量能`,
+    amountLabel: "成交额",
+    indexLabel: name || symbol,
+    caption: `${name || symbol}较昨日累计成交额缺口`,
+    yestComplete: yestAligned.minutes.length > 30,
+    yestSource: "sina",
+    yellowNote: "橙：黄线 = 分时均价（回看）",
+    indices: { sh: snap, sz: blank, cyb: blank, kcb: blank, bse: blank, zz1000: blank },
+    minutes: buildMinutes({ white: todayAligned, yellow: indexVwap(todayAligned), todayLegs: [todayAligned], yestLegs: [yestAligned] }),
+    breadth: null,
+  });
+  cache.set(cacheKey, { at: Date.now(), tape });
   return tape;
 }
 

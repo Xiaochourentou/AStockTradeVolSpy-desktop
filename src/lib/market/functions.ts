@@ -25,6 +25,12 @@ export function getWatchBoard(args: { data: { symbols: string[]; fuyaoKey?: stri
   return fetchWatchBoard(args.data.symbols, (args.data.fuyaoKey ?? "").trim());
 }
 
-export function getStockTape(args: { data: { symbol: string; name?: string; fresh?: boolean; fuyaoKey?: string } }) {
-  return fetchStockTape(args.data.symbol, args.data.name ?? "", args.data.fresh === true, (args.data.fuyaoKey ?? "").trim());
+export function getStockTape(args: { data: { symbol: string; name?: string; fresh?: boolean; fuyaoKey?: string; date?: string } }) {
+  return fetchStockTape(
+    args.data.symbol,
+    args.data.name ?? "",
+    args.data.fresh === true,
+    (args.data.fuyaoKey ?? "").trim(),
+    args.data.date ?? "",
+  );
 }

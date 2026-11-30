@@ -1,6 +1,6 @@
 {
   "name": "astocktradevolspy-desktop",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "private": true,
   "description": "A股量能盯盘免安装桌面端",
   "main": "electron/main.cjs",

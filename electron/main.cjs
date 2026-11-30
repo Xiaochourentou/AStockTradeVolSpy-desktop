@@ -53,6 +53,9 @@ function adoptRoot(next) {
     if (fs.existsSync(prevSettings) && !fs.existsSync(nextSettings)) fs.copyFileSync(prevSettings, nextSettings);
     copyFiles(path.join(prev, "history"), path.join(resolved, "history"));
     copyFiles(path.join(prev, "minutes"), path.join(resolved, "minutes"));
+    const prevDays = path.join(prev, "trading-days.json");
+    const nextDays = path.join(resolved, "trading-days.json");
+    if (fs.existsSync(prevDays) && !fs.existsSync(nextDays)) fs.copyFileSync(prevDays, nextDays);
   }
   if (resolved === path.resolve(defaultRoot())) {
     try {
@@ -339,6 +342,32 @@ app.whenReady().then(async () => {
     const file = path.join(readDataRoot(), "minutes", `${name}.json`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(data));
+    return true;
+  });
+  ipcMain.handle("list-minute-days", async () => {
+    try {
+      return fs
+        .readdirSync(path.join(readDataRoot(), "minutes"))
+        .map((name) => name.replace(/\.json$/i, ""))
+        .filter((name) => /^\d{8}$/.test(name))
+        .sort();
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle("read-trading-days", async () => {
+    try {
+      const days = JSON.parse(fs.readFileSync(path.join(readDataRoot(), "trading-days.json"), "utf8"));
+      return Array.isArray(days) ? days.filter((day) => /^\d{8}$/.test(String(day))) : [];
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle("write-trading-days", async (_event, days) => {
+    if (!Array.isArray(days)) return false;
+    const clean = [...new Set(days.map((day) => String(day)))].filter((day) => /^\d{8}$/.test(day)).sort();
+    fs.mkdirSync(readDataRoot(), { recursive: true });
+    fs.writeFileSync(path.join(readDataRoot(), "trading-days.json"), JSON.stringify(clean));
     return true;
   });
   await createWindow();

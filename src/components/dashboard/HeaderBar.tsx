@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Bell, ChevronLeft, ChevronRight, Download, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -74,19 +75,7 @@ export function HeaderBar({
           <Button variant="outline" size="sm" onClick={() => step(-1)} disabled={!canPrev} aria-label="前一交易日">
             <ChevronLeft />
           </Button>
-          <select
-            className="h-8 rounded-sm bg-surface px-2 font-mono text-xs text-ink shadow-[var(--shadow-border)]"
-            value={viewDate ?? "live"}
-            onChange={(e) => onViewDate(e.target.value === "live" ? null : e.target.value)}
-            aria-label="选择交易日"
-          >
-            <option value="live">最新{tape && !tape.replay ? ` ${tape.tradeDateLabel}` : ""}</option>
-            {[...past].reverse().map((day) => (
-              <option key={day} value={day}>
-                {formatYmd(day)}
-              </option>
-            ))}
-          </select>
+          <TradeCalendar days={historyDates} value={viewDate} today={liveDay} onChange={onViewDate} />
           <Button variant="outline" size="sm" onClick={() => step(1)} disabled={!canNext} aria-label="后一交易日">
             <ChevronRight />
           </Button>
@@ -107,5 +96,130 @@ export function HeaderBar({
         </Button>
       </div>
     </header>
+  );
+}
+
+function ymdParts(ymd: string) {
+  return { y: Number(ymd.slice(0, 4)), m: Number(ymd.slice(4, 6)), d: Number(ymd.slice(6, 8)) };
+}
+
+function monthCells(year: number, month: number) {
+  const first = new Date(year, month - 1, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const count = new Date(year, month, 0).getDate();
+  const cells: Array<string | null> = Array.from({ length: lead }, () => null);
+  for (let day = 1; day <= count; day++) {
+    cells.push(`${year}${String(month).padStart(2, "0")}${String(day).padStart(2, "0")}`);
+  }
+  return cells;
+}
+
+function TradeCalendar({
+  days,
+  value,
+  today,
+  onChange,
+}: {
+  days: string[];
+  value: string | null;
+  today: string;
+  onChange: (date: string | null) => void;
+}) {
+  const tradable = new Set(days);
+  const anchor = value ?? (tradable.has(today) ? today : days[days.length - 1] ?? today);
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(() => ymdParts(anchor));
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setCursor(ymdParts(anchor));
+    const close = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [open, anchor]);
+
+  const cells = monthCells(cursor.y, cursor.m);
+  const label = value ? formatYmd(value) : `最新 ${formatYmd(today)}`;
+
+  function shiftMonth(dir: -1 | 1) {
+    const date = new Date(cursor.y, cursor.m - 1 + dir, 1);
+    setCursor({ y: date.getFullYear(), m: date.getMonth() + 1, d: 1 });
+  }
+
+  return (
+    <div className="relative" ref={box}>
+      <button
+        type="button"
+        className="h-8 rounded-sm bg-surface px-2 font-mono text-xs text-ink shadow-[var(--shadow-border)]"
+        aria-label="选择交易日"
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        {label}
+      </button>
+      {open ? (
+        <div className="absolute right-0 z-30 mt-1 w-64 rounded-md bg-surface p-3 shadow-[var(--shadow-border)]">
+          <div className="mb-2 flex items-center justify-between text-xs">
+            <button type="button" className="px-1 text-muted" onClick={() => shiftMonth(-1)} aria-label="上一月">
+              <ChevronLeft className="size-4" />
+            </button>
+            <span className="font-medium">
+              {cursor.y}年{cursor.m}月
+            </span>
+            <button type="button" className="px-1 text-muted" onClick={() => shiftMonth(1)} aria-label="下一月">
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-7 gap-1 text-center text-2xs text-muted">
+            {["一", "二", "三", "四", "五", "六", "日"].map((name) => (
+              <span key={name}>{name}</span>
+            ))}
+          </div>
+          <div className="mt-1 grid grid-cols-7 gap-1">
+            {cells.map((day, index) => {
+              if (!day) return <span key={`e-${index}`} />;
+              const on = tradable.has(day);
+              const selected = day === (value ?? today);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  disabled={!on}
+                  className={
+                    selected
+                      ? "rounded-sm bg-ink py-1 font-mono text-2xs text-paper"
+                      : on
+                        ? "rounded-sm py-1 font-mono text-2xs text-ink hover:bg-paper"
+                        : "rounded-sm py-1 font-mono text-2xs text-muted/40"
+                  }
+                  onClick={() => {
+                    if (!on) return;
+                    onChange(day === today ? null : day);
+                    setOpen(false);
+                  }}
+                >
+                  {Number(day.slice(6))}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex items-center justify-between text-2xs text-muted">
+            <span>只能选 A 股交易日</span>
+            <button
+              type="button"
+              className="text-ink"
+              onClick={() => {
+                onChange(null);
+                setOpen(false);
+              }}
+            >
+              回到最新
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }

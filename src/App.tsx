@@ -195,7 +195,7 @@ export function App() {
       {tape ? (
         <>
           <SnapshotStrip tape={tape} onSelect={changeScope} />
-          <WatchList />
+          <WatchList viewDate={viewDate} />
           <TapeBoard tape={tape} />
           <div className="grid gap-4 lg:grid-cols-2">
             <EventLog tape={tape} />
@@ -356,7 +356,7 @@ function LocalHistory() {
         </Button>
       </div>
       <p className="mt-2 text-xs text-muted">
-        历史快照、分钟量能、同花顺 Key、自选和推送设置都写在这个目录。分钟量能在 minutes 文件夹，按交易日保存。换目录时会把还没有的文件复制过去。
+        历史快照、分钟量能、同花顺 Key、自选和推送设置都写在这个目录。指数和个股的分钟量能按交易日写在 minutes 文件夹，当天和回看过的更早交易日都会留下。换目录时会把还没有的文件复制过去。
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {days.length ? (

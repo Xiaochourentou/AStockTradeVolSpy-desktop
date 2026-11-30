@@ -32,6 +32,9 @@ declare global {
         day: string,
         data: Record<string, Array<{ hhmm: string; price: number; volumeDelta: number; amountDelta: number }>>,
       ) => Promise<boolean>;
+      listMinuteDays: () => Promise<string[]>;
+      readTradingDays: () => Promise<string[]>;
+      writeTradingDays: (days: string[]) => Promise<boolean>;
     };
   }
 }
