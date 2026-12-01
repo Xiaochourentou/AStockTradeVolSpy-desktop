@@ -45,3 +45,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/**/*.zip
+          body: |
+            Mac 如果提示“已损坏，只能移到废纸篓”，不要直接打开 App。解压后双击「打开.command」。若脚本也被拦截，按住 Control 点它，选择“打开”。
