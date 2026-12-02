@@ -45,8 +45,7 @@ function pack(dirName, zipName) {
 }
 
 pack("mac-arm64", `AStockTradeVolSpy-${version}-arm64-mac.zip`);
-pack("mac", `AStockTradeVolSpy-${version}-mac.zip`);
-if (!fs.existsSync(path.join(release, `AStockTradeVolSpy-${version}-arm64-mac.zip`)) && !fs.existsSync(path.join(release, `AStockTradeVolSpy-${version}-mac.zip`))) {
+if (!fs.existsSync(path.join(release, `AStockTradeVolSpy-${version}-arm64-mac.zip`))) {
   process.stderr.write("没有找到 mac 应用目录\n");
   process.exit(1);
 }

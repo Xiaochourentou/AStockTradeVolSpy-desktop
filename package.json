@@ -9,7 +9,7 @@
     "build:ui": "vite build",
     "start": "npm run build:ui && electron .",
     "dist:win": "npm run build:ui && electron-builder --win zip --x64 --publish never",
-    "dist:mac": "npm run build:ui && electron-builder --mac dir --x64 --arm64 --publish never && node scripts/pack-mac.cjs"
+    "dist:mac": "npm run build:ui && electron-builder --mac dir --arm64 --publish never && node scripts/pack-mac.cjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",
@@ -69,7 +69,6 @@
         {
           "target": "dir",
           "arch": [
-            "x64",
             "arm64"
           ]
         }
