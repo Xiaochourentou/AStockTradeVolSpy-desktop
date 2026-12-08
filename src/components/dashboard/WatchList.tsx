@@ -238,9 +238,18 @@ export function WatchList({ viewDate = null }: { viewDate?: string | null }) {
         <ul className="mt-3 divide-y divide-line">
           {watchlist.map((item) => {
             const row = bySymbol.get(item.symbol);
-            const tape = tapes[item.symbol];
-            const up = (row?.pct ?? tape?.indices.sh.pct ?? 0) >= 0;
-            const loose = (row?.gapPct ?? 0) >= 0;
+            const raw = tapes[item.symbol];
+            const tape = viewDate ? (raw?.tradeDate === viewDate ? raw : undefined) : raw?.replay ? undefined : raw;
+            const price = viewDate ? tape?.white : row?.price ?? tape?.white;
+            const pct = viewDate ? tape?.indices.sh.pct : row?.pct ?? tape?.indices.sh.pct;
+            const amount = viewDate ? tape?.totalAmountYi : row?.amountYi ?? tape?.totalAmountYi;
+            const gapPct = viewDate
+              ? tape && tape.yestAmountYi > 0
+                ? ((tape.totalAmountYi - tape.yestAmountYi) / tape.yestAmountYi) * 100
+                : null
+              : row?.gapPct ?? null;
+            const up = (pct ?? 0) >= 0;
+            const loose = (gapPct ?? 0) >= 0;
             const pushOn = stockAlerts !== false && alertStocks?.[item.symbol] !== false;
             const shown = open === item.symbol;
             return (
@@ -251,16 +260,12 @@ export function WatchList({ viewDate = null }: { viewDate?: string | null }) {
                     <div className="font-mono text-2xs text-muted">{item.symbol.slice(2)} · {shown ? "收起图表" : "展开图表"}</div>
                   </button>
                   <div className={cn("font-mono", up ? "text-up" : "text-down")}>
-                    {row ? row.price.toFixed(2) : tape ? tape.white.toFixed(2) : "—"}
-                    <span className="ml-1 text-xs">
-                      {row ? `${row.pct >= 0 ? "+" : ""}${row.pct.toFixed(2)}%` : tape ? `${tape.indices.sh.pct >= 0 ? "+" : ""}${tape.indices.sh.pct.toFixed(2)}%` : ""}
-                    </span>
+                    {price == null ? "—" : price.toFixed(2)}
+                    <span className="ml-1 text-xs">{pct == null ? "" : `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`}</span>
                   </div>
-                  <div className="font-mono text-xs text-ink-soft">
-                    {row ? `${row.amountYi.toFixed(1)}亿` : tape ? `${tape.totalAmountYi.toFixed(1)}亿` : "加载中"}
-                  </div>
-                  <div className={cn("text-xs", row?.gapPct == null ? "text-muted" : loose ? "text-up" : "text-down")}>
-                    {row?.gapPct == null ? "昨日同期 —" : `${loose ? "放量" : "缩量"} ${row.gapPct >= 0 ? "+" : ""}${row.gapPct.toFixed(1)}%`}
+                  <div className="font-mono text-xs text-ink-soft">{amount == null ? "加载中" : `${amount.toFixed(1)}亿`}</div>
+                  <div className={cn("text-xs", gapPct == null ? "text-muted" : loose ? "text-up" : "text-down")}>
+                    {gapPct == null ? "昨日同期 —" : `${loose ? "放量" : "缩量"} ${gapPct >= 0 ? "+" : ""}${gapPct.toFixed(1)}%`}
                   </div>
                   <label className="inline-flex items-center gap-1 text-2xs text-ink-soft">
                     <input
