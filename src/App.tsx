@@ -6,6 +6,9 @@ import { Readout } from "@/components/dashboard/Readout";
 import { PushDialog } from "@/components/dashboard/PushDialog";
 import { MarketTabs } from "@/components/dashboard/MarketTabs";
 import { useTapeAlerts } from "@/components/dashboard/useTapeAlerts";
+import { useBoardAlerts, useBoardFeed } from "@/components/dashboard/useBoardAlerts";
+import { BoardView } from "@/components/dashboard/BoardView";
+import { allHits } from "@/lib/market/board";
 import { loadReplayDates, loadTape } from "@/lib/market/client";
 import { downloadStandaloneHtml } from "@/lib/market/html-export";
 import { WatchList } from "@/components/dashboard/WatchList";
@@ -43,6 +46,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [bootstrapping, setBootstrapping] = useState(true);
+  const [page, setPage] = useState<"tape" | "board">("tape");
   const [pushOpen, setPushOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -170,6 +174,17 @@ export function App() {
   }, [stale, tape?.asOfLabel, tape?.market, viewDate, scope]);
 
   useTapeAlerts(alertTapes);
+  useBoardAlerts();
+  const board = useBoardFeed((s) => s.snapshot);
+  const boardRules = useSettings((s) => s.boardRules);
+
+  if (page === "board") {
+    return (
+      <main className="mx-auto flex min-h-dvh w-full flex-col gap-4 px-4 py-5 sm:px-6 sm:py-6 xl:px-8">
+        <BoardView onBack={() => setPage("tape")} />
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto flex min-h-dvh w-full flex-col gap-4 px-4 py-5 sm:px-6 sm:py-6 xl:px-8">
@@ -183,6 +198,7 @@ export function App() {
         historyDates={historyDates}
         viewDate={viewDate}
         onViewDate={setViewDate}
+        onOpenBoard={() => setPage("board")}
       />
       {stale ? (
         <div className="rounded-lg bg-down-soft px-4 py-2 text-sm text-down">
@@ -190,6 +206,20 @@ export function App() {
         </div>
       ) : null}
       <MarketTabs value={scope} onChange={changeScope} />
+      {board ? (
+        <button
+          type="button"
+          className="rounded-lg bg-down-soft px-4 py-2.5 text-left text-sm text-ink"
+          onClick={() => setPage("board")}
+        >
+          <span className="mr-2 rounded-sm bg-ink px-1.5 py-0.5 text-2xs font-semibold text-surface">指数看板</span>
+          {allHits(board)
+            .filter((hit) => hit.fresh && boardRules[hit.signal]?.enabled !== false)
+            .slice(0, 3)
+            .map((hit) => hit.title)
+            .join("；") || "查看各周期布林、RSI 和 55 均线"}
+        </button>
+      ) : null}
       {tape && (tape.majorTurns?.length ?? 0) > 0 ? <MajorBanner tape={tape} /> : null}
 
       {tape ? (

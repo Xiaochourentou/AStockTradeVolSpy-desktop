@@ -16,6 +16,7 @@ export function HeaderBar({
   historyDates,
   viewDate,
   onViewDate,
+  onOpenBoard,
 }: {
   tape: Tape | null;
   onRefresh: () => void;
@@ -26,6 +27,7 @@ export function HeaderBar({
   historyDates: string[];
   viewDate: string | null;
   onViewDate: (date: string | null) => void;
+  onOpenBoard?: () => void;
 }) {
   const live =
     !tape?.replay &&
@@ -90,6 +92,11 @@ export function HeaderBar({
           {exporting ? "导出中…" : "导出 HTML"}
         </Button>
         <MessageInbox />
+        {onOpenBoard ? (
+          <Button variant="outline" size="sm" onClick={onOpenBoard}>
+            指数看板
+          </Button>
+        ) : null}
         <Button size="sm" onClick={onOpenPush}>
           <Bell />
           推送设置

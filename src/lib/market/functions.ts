@@ -1,6 +1,7 @@
 import { probeFuyaoKey, searchTickers } from "./fuyao";
 import type { MarketScope } from "./scopes";
 import { fetchReplayTape, fetchStockTape, fetchTape, fetchWatchBoard, listReplayDates } from "./tencent";
+import { loadBoard } from "./board";
 
 export async function getMarketTape(args?: {
   data?: { scope?: MarketScope; date?: string; fresh?: boolean; fuyaoKey?: string };
@@ -15,6 +16,10 @@ export async function getMarketTape(args?: {
 
 export function getReplayDates() {
   return listReplayDates();
+}
+
+export function getIndexBoard() {
+  return loadBoard(false);
 }
 
 export function testFuyaoKey(args: { data: { fuyaoKey?: string } }) {
