@@ -35,6 +35,8 @@ declare global {
       listMinuteDays: () => Promise<string[]>;
       readTradingDays: () => Promise<string[]>;
       writeTradingDays: (days: string[]) => Promise<boolean>;
+      readKlines: () => Promise<unknown>;
+      writeKlines: (data: unknown) => Promise<boolean>;
     };
   }
 }

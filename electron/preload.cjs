@@ -19,4 +19,6 @@ contextBridge.exposeInMainWorld("desk", {
   listMinuteDays: () => ipcRenderer.invoke("list-minute-days"),
   readTradingDays: () => ipcRenderer.invoke("read-trading-days"),
   writeTradingDays: (days) => ipcRenderer.invoke("write-trading-days", days),
+  readKlines: () => ipcRenderer.invoke("read-klines"),
+  writeKlines: (data) => ipcRenderer.invoke("write-klines", data),
 });

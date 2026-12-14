@@ -53,6 +53,7 @@ function adoptRoot(next) {
     if (fs.existsSync(prevSettings) && !fs.existsSync(nextSettings)) fs.copyFileSync(prevSettings, nextSettings);
     copyFiles(path.join(prev, "history"), path.join(resolved, "history"));
     copyFiles(path.join(prev, "minutes"), path.join(resolved, "minutes"));
+    copyFiles(path.join(prev, "klines"), path.join(resolved, "klines"));
     const prevDays = path.join(prev, "trading-days.json");
     const nextDays = path.join(resolved, "trading-days.json");
     if (fs.existsSync(prevDays) && !fs.existsSync(nextDays)) fs.copyFileSync(prevDays, nextDays);
@@ -368,6 +369,20 @@ app.whenReady().then(async () => {
     const clean = [...new Set(days.map((day) => String(day)))].filter((day) => /^\d{8}$/.test(day)).sort();
     fs.mkdirSync(readDataRoot(), { recursive: true });
     fs.writeFileSync(path.join(readDataRoot(), "trading-days.json"), JSON.stringify(clean));
+    return true;
+  });
+  ipcMain.handle("read-klines", async () => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(readDataRoot(), "klines", "board.json"), "utf8"));
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle("write-klines", async (_event, data) => {
+    if (!data || typeof data !== "object") return false;
+    const file = path.join(readDataRoot(), "klines", "board.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data));
     return true;
   });
   await createWindow();
